@@ -1,4 +1,4 @@
-This adds the algorithms negotiated for an SSH connection (`kex_algorithm`, `host_key_algorithm`, `cipher_algorithm`, `mac_algorithm`, `compression_algorithm`) and the server host key fingerprint (`host_key_fingerprint`) to SSH Activity, so they no longer end up in `unmapped`.
+This adds the algorithms negotiated for an SSH connection (`kex_algorithm`, `host_key_algorithm`, `cipher`, `mac_algorithm`, `compression_algorithm`) and the server host key fingerprint (`host_key_fingerprint`) to SSH Activity, so they no longer end up in `unmapped`. The encryption algorithm reuses the existing `cipher` attribute, whose dictionary caption and description this PR makes generic.
 
 ### The problem
 
@@ -25,25 +25,27 @@ For example, the Terrapin check becomes:
 
 ```
 class_uid = 4007
-  AND (cipher_algorithm = "chacha20-poly1305@openssh.com"
-       OR (cipher_algorithm LIKE "%-cbc" AND mac_algorithm LIKE "%-etm@openssh.com"))
+  AND (cipher = "chacha20-poly1305@openssh.com"
+       OR (cipher LIKE "%-cbc" AND mac_algorithm LIKE "%-etm@openssh.com"))
 ```
 
 ### Design
 
 - **Flat attributes on the class**, next to `client_hassh` and `server_hassh`, the same way the class already models SSH details.
-- **Names.** `kex_algorithm`, `host_key_algorithm`, `cipher_algorithm`, `mac_algorithm` and `compression_algorithm` follow the RFC 4253 categories. I didn't reuse `cipher`, because its dictionary caption is "Cipher Suite" and it describes the TLS cipher suite, which is a different thing from an SSH encryption algorithm.
+- **Names.** `kex_algorithm`, `host_key_algorithm`, `mac_algorithm` and `compression_algorithm` follow the RFC 4253 categories.
+- **`cipher` is reused for the encryption algorithm.** Following review, SSH Activity uses the existing `cipher` attribute with its own caption ("Cipher") and an SSH specific description, the same way the `wifi` object already does. The dictionary entry for `cipher` was written for TLS ("Cipher Suite", "The negotiated cipher suite."), so this PR makes it generic ("Cipher", "The negotiated encryption cipher or cipher suite. See specific usage.") and moves the TLS wording onto the `tls` object, so the compiled `tls.cipher` keeps exactly the caption and description it has today.
 - **Strings, not enums.** SSH algorithm names are an open set (the IANA SSH parameters registry plus `name@domain` names such as `chacha20-poly1305@openssh.com`), so the value is the name as negotiated.
 - **`host_key_fingerprint` is a `fingerprint` object**, so the hash algorithm is explicit (`algorithm_id` 3, SHA-256, for the OpenSSH `SHA256:` format) and it lines up with how other fingerprints are stored.
 - **Requirements.** `host_key_fingerprint` is primary and recommended, since it identifies the server. The algorithms are context and optional.
 - **Dictionary entries are generic** ("See specific usage"), with the SSH specific descriptions and examples on the class.
 
-If reviewers would rather group these into an `ssh_algorithms` object, or reuse `cipher` after all, I can change it.
+If reviewers would rather group these into an `ssh_algorithms` object, I can change it.
 
 ### What changes
 
-- `dictionary.json`: adds `cipher_algorithm`, `compression_algorithm`, `host_key_algorithm`, `host_key_fingerprint` (type `fingerprint`), `kex_algorithm` and `mac_algorithm`.
-- `events/network/ssh_activity.json`: adds the six attributes with SSH specific descriptions. Following the description review, the `host_key_fingerprint` description says which `fingerprint` attributes hold the hash algorithm and the digest, without naming a product.
+- `dictionary.json`: adds `compression_algorithm`, `host_key_algorithm`, `host_key_fingerprint` (type `fingerprint`), `kex_algorithm` and `mac_algorithm`, and makes the caption and description of `cipher` generic.
+- `objects/tls.json`: sets the "Cipher Suite" caption and description on `cipher`, which used to come from the dictionary, so TLS is unchanged.
+- `events/network/ssh_activity.json`: adds the five new attributes and `cipher`, with SSH specific descriptions. Following the description review, the `host_key_fingerprint` description says which `fingerprint` attributes hold the hash algorithm and the digest, without naming a product.
 - `.github/.project-words.txt`: adds `nistp` (from `ecdsa-sha2-nistp256` in a description) for cspell.
 - `changelog.d/1831.md`: the changelog entries for this PR, as described in `changelog.d/README.md`. The `changelog.py check --pr 1831` run passes.
 
@@ -87,7 +89,7 @@ Field mapping:
 | **`kex_alg`** | **`kex_algorithm`** |
 | **`host_key_alg`** | **`host_key_algorithm`** |
 | **`host_key_fingerprint`** | **`host_key_fingerprint`**, `algorithm_id` = 3 (SHA-256) and the Base64 value |
-| **`cipher_alg`**, **`mac_alg`**, **`compression_alg`** | **`cipher_algorithm`**, **`mac_algorithm`**, **`compression_algorithm`** |
+| **`cipher_alg`**, **`mac_alg`**, **`compression_alg`** | **`cipher`**, **`mac_algorithm`**, **`compression_algorithm`** |
 | `client`, `server`, `auth_attempts` | `unmapped` |
 
 Result, SSH Activity (4007), Open:
@@ -113,7 +115,7 @@ Result, SSH Activity (4007), Open:
   "kex_algorithm": "curve25519-sha256",
   "host_key_algorithm": "ssh-ed25519",
   "host_key_fingerprint": { "algorithm_id": 3, "algorithm": "SHA-256", "value": "u4lB0nB6rW8o9Q2bS1xTz3pVq7mJkYh5fGd2cXe8aL0" },
-  "cipher_algorithm": "chacha20-poly1305@openssh.com",
+  "cipher": "chacha20-poly1305@openssh.com",
   "mac_algorithm": "umac-64-etm@openssh.com",
   "compression_algorithm": "none",
   "unmapped": {
@@ -128,7 +130,8 @@ This connection negotiated `chacha20-poly1305@openssh.com`, so the Terrapin quer
 
 ### Testing
 
-- The sample event validates against the SSH Activity class compiled from this branch. On current `main` the only errors are the six new attributes being unknown.
+- The sample event validates against the SSH Activity class compiled from this branch. On current `main` the only errors are the new attributes being unknown.
+- The compiled `tls.cipher` keeps the caption "Cipher Suite" and the description "The negotiated cipher suite.", and the compiled `wifi.cipher` is unchanged.
 - `python -m ocsf_validator .` passes with no failures.
 - `ocsf-schema-compiler .` and `ocsf-schema-compiler -b .` compile with no errors or warnings.
 - `python -m ocsf.validate.compatibility` against `main` passes all five checks.
